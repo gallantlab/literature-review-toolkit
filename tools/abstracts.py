@@ -217,7 +217,23 @@ _BOILERPLATE = re.compile(
     r"\ba peer[- ]reviewed journal\b|JSTOR is a not-for-profit|terms (and conditions )?of use|"
     r"all rights reserved|this content downloaded from|use of the jstor archive|"
     r"content in the JSTOR archive|you may not download an entire issue|"
-    r"\bVolume \d+,? Issue \d+\b", re.I)
+    r"\bVolume \d+,? Issue \d+\b|"
+    # A web-page teaser cut at "...Read More". OpenAlex serves one Annual Reviews
+    # teaser (on the default mode network) as the abstract of many older Annual
+    # Reviews papers, which were published with no abstract at all.
+    r"\.\.\.\s*Read More\s*$", re.I)
+
+
+def headless(text):
+    """True when a text starts mid-sentence (lowercase first letter): OpenAlex drops a
+    leading "Abstract" from its inverted index even when the word opens the first
+    sentence ("Abstract concepts differ..." comes back as "concepts differ...").
+    Such a text is kept only if no later source has the whole abstract."""
+    t = (text or "").lstrip(" \"'“‘([")
+    first = t.split(maxsplit=1)[0] if t else ""
+    if any(c.isupper() for c in first):      # fMRI, mRNA, iPhone: an acronym, not a cut
+        return False
+    return bool(t) and t[0].isalpha() and t[0].islower()
 
 
 # A section that starts mid-statistic ("RESULTS: = 92%) were calculated", "Methods: = 52).",
@@ -285,10 +301,13 @@ def collect(rows, keyf, existing, fetchers, rejected=None):
                 del ab[k]            # fetched for other ids: fetch it again for these
         elif isinstance(e, dict) and e.get("source") != "landing-page" and not_an_abstract(e.get("text")):
             del ab[k]                # fetched before the screen existed and is not an abstract: refetch
+        elif isinstance(e, dict) and e.get("source") == "openalex" and headless(e.get("text")):
+            del ab[k]                # cached before later sources could replace a headless text
     todo = [r for r in rows if r.get(keyf) not in ab]
     by = {r.get(keyf): r for r in rows}
     failed_refs = {}
     refused = {}           # ref -> [why], texts a source returned that are not abstracts
+    fallback = {}          # ref -> entry whose text starts mid-sentence (headless)
 
     def take(source, key_of, fetch):
         nonlocal todo
@@ -303,7 +322,11 @@ def collect(rows, keyf, existing, fetchers, rejected=None):
                 continue
             if got.get(k):
                 d, a = common.ids_of(by[ref])
-                ab[ref] = {"text": got[k], "source": source, "url": "", "doi": d, "arxiv": a}
+                entry = {"text": got[k], "source": source, "url": "", "doi": d, "arxiv": a}
+                if headless(got[k]):
+                    fallback.setdefault(ref, entry)   # keep looking for the whole text
+                else:
+                    ab[ref] = entry
             elif k in failed_keys:
                 failed_refs.setdefault(ref, []).append(source)
         todo = [r for r in todo if r.get(keyf) not in ab]
@@ -319,6 +342,8 @@ def collect(rows, keyf, existing, fetchers, rejected=None):
         take("pubmed", doi_key, fetchers["pubmed-doi"])
     if "europepmc" in fetchers:
         take("europepmc", doi_key, fetchers["europepmc"])
+    for ref, entry in fallback.items():   # no source had the whole text: keep the headless one
+        ab.setdefault(ref, entry)
     # a later source may still have found it
     failed = {r.get(keyf): f"{'/'.join(failed_refs[r.get(keyf)])} lookup could not complete"
               for r in rows if r.get(keyf) in failed_refs and r.get(keyf) not in ab}

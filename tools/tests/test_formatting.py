@@ -12,7 +12,9 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 os.environ["LITREVIEW_RECORD_CACHE"] = "off"   # no test may see a record cached by another
+os.environ["LITREVIEW_HOST_BREAKER"] = "off"   # tests fail hosts on purpose; one must not poison the next
 
+import abstracts  # noqa: E402
 import bib_viewer  # noqa: E402
 import cite_check  # noqa: E402
 import common  # noqa: E402
@@ -418,7 +420,6 @@ common.dump_json({"A1": [{"old": "a", "new": "b"}]}, _hbad)
 check_true("load_hand_fixes refuses a fix with no reason", _raises(lambda: common.load_hand_fixes(_hbad)))
 
 # abstracts: a source's "abstract" that is boilerplate or a citation line is refused
-import abstracts  # noqa: E402
 
 check_true("not_an_abstract: journal self-description", bool(abstracts.not_an_abstract(
     "Proceedings of the National Academy of Sciences (PNAS), a peer reviewed journal of the NAS.")))
@@ -6719,6 +6720,60 @@ check("every tool that writes rows.json is named in the playbook's one-writer ru
       sorted(set(_writers) - _named), [])
 check("the playbook's one-writer rule names no tool that does not write the table",
       sorted(_named - set(_writers)), [])
+
+
+# ---- 2026-12-20: four defects found running four corpora back to back ----------
+# sentence case: an initial inside a book title, an all-caps deposit's acronym,
+# and a decomposed diacritic that escaped the allowlist
+_W = set(sc.PROPER) | {"Klüver", "Bucy"}
+check("sentence case keeps an initial and Ed. in an editor note",
+      sc.sentence_case("Language, thought, and reality: Selected writings (J. B. Carroll, Ed.)", _W, []),
+      "Language, thought, and reality: Selected writings (J. B. Carroll, Ed.)")
+check("sentence case keeps an initial where the APA parser cut the title",
+      sc.sentence_case("Selected writings of Benjamin Lee Whorf (J", _W | {"Benjamin", "Lee", "Whorf"}, []),
+      "Selected writings of Benjamin Lee Whorf (J")
+check("sentence case still lowercases the article A mid-title",
+      sc.sentence_case("Toward A Theory", _W, []), "Toward a theory")
+check("sentence case restores fMRI from an all-caps deposit's Fmri",
+      sc.sentence_case("Role of mental imagery in a property verification task: Fmri evidence", _W, []),
+      "Role of mental imagery in a property verification task: fMRI evidence")
+check("sentence case matches the allowlist through a decomposed diacritic",
+      sc.sentence_case("The Klu\u0308ver-Bucy syndrome", _W, []), "The Klüver-Bucy syndrome")
+check("sentence case still lowercases an ordinary word that is not an acronym",
+      sc.sentence_case("A Study Of Pet Owners", _W, []), "A study of pet owners")
+
+# abstracts: OpenAlex's Annual Reviews teaser is refused, and a headless text
+# (OpenAlex dropped a leading "Abstract") yields to a later source's whole text
+check_true("the ...Read More teaser is not an abstract",
+           abstracts.not_an_abstract("The brain's default mode network consists of discrete, bilateral "
+                                     "and symmetrical cortical areas. Its ...Read More") != "")
+check_true("a lowercase first word marks a headless abstract",
+           abstracts.headless("concepts (\"freedom\") differ from concrete ones")
+           and not abstracts.headless("Abstract concepts differ") and not abstracts.headless("(fMRI) was used"))
+_row = [{"ref": "R1", "doi": "10.1/x", "summary": "s"}]
+_whole = "Abstract concepts such as freedom differ from concrete ones in how they are grounded."
+_fetch = {"arxiv": lambda ids: ({}, set()),
+          "openalex": lambda ids: ({"10.1/x": "concepts such as freedom differ from concrete ones in how they are grounded."}, set()),
+          "s2": lambda ids: ({}, set()), "pubmed": lambda ids: ({}, set()),
+          "pubmed-doi": lambda ids: ({"10.1/x": _whole}, set())}
+_ab, *_ = abstracts.collect(_row, "ref", {}, _fetch)
+check("a later source's whole abstract beats OpenAlex's headless one", _ab["R1"]["text"], _whole)
+_fetch["pubmed-doi"] = lambda ids: ({}, set())
+_ab, *_ = abstracts.collect(_row, "ref", {}, _fetch)
+check("a headless abstract is kept when no source has the whole one", _ab["R1"]["source"], "openalex")
+
+# common.http: a host that failed every retry is not retried for the rest of the run
+common.HOST_BREAKER = True
+common._DEAD_HOSTS.add("blocked.invalid")
+try:
+    common.http("https://blocked.invalid/x", retries=1, timeout=1)
+    check_true("a dead host fails at once", False, "no exception")
+except common.HostUnreachableError:
+    check_true("a dead host fails at once", True)
+check_true("a dead host's failure reads as transient (could not complete), not as no-such-record",
+           common.is_transient(common.HostUnreachableError("x")))
+common._DEAD_HOSTS.discard("blocked.invalid")
+common.HOST_BREAKER = False
 
 
 # ---- report ---------------------------------------------------------------

@@ -49,6 +49,7 @@ it was read. Before it writes, it re-applies every fix in hand_fixes.json beside
 import argparse
 import os
 import re
+import unicodedata
 
 import common
 
@@ -69,6 +70,10 @@ PROPER = {
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
     "January", "February", "March", "April", "June", "July", "August",
     "September", "October", "November", "December",
+    # imaging acronyms whose casing is fixed in any corpus; listing them lets an
+    # all-caps deposit ("FMRI EVIDENCE") come back as fMRI, not Fmri
+    "fMRI", "MRI", "EEG", "MEG", "fNIRS", "ECoG", "iEEG", "MVPA", "TMS", "tDCS",
+    "Ed", "Eds",   # an editor note inside a book title: "(J. B. Carroll, Ed.)"
 } | set(common.GENERA)   # model-organism genera are proper nouns in any corpus
 
 SEPS = r"[-–—/]"
@@ -83,6 +88,10 @@ def protect_part(p, words):
     if any(c.isdigit() for c in core):          # 7T, COVID-19, 5-MeO
         return True
     if core.isupper() and len(core) >= 2:       # EEG, DMN, MBSR
+        return True
+    # an initial: "(J. B. Carroll, Ed.)", also as "(J" when the APA parser ends the title
+    # at that period. A bare "A" is the article and still lowercases.
+    if re.fullmatch(r"\W*[A-Z]\.\W*|\([A-Z]", p):
         return True
     if core[1:] != core[1:].lower():            # camelCase: fMRI, LEiDA, pRF
         return True
@@ -111,7 +120,9 @@ def case_token(tok, clause_initial, words, acr=None):
             out.append(p)
             continue
         core = p.strip(WRAP)
-        if acr and core in acr:                    # keys are lowercase: only a lowercased form matches
+        # keys are lowercase; restore a lowercased ("fmri") or capitalized ("Fmri") form,
+        # the latter left by references.norm_title on an all-caps deposit
+        if acr and core.lower() in acr and core in (core.lower(), core.capitalize()):
             out.append(p.replace(core, acr[core.lower()]))
             seen_alpha = True
             continue
@@ -171,6 +182,11 @@ def _lower_caps_runs(title, words):
 
 
 def sentence_case(title, words, phrases):
+    # Compare in composed form: a deposit's decomposed "Klu\u0308ver" never matched
+    # an allowlisted "Klüver" and was lowercased.
+    title = unicodedata.normalize("NFC", title)
+    words = {unicodedata.normalize("NFC", w) for w in words}
+    phrases = [unicodedata.normalize("NFC", ph) for ph in phrases]
     title = _lower_caps_runs(title, words)
     toks = title.split(" ")
     protected = set()

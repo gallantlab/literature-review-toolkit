@@ -251,6 +251,21 @@ def _openalex_headers(url, hdrs):
     return {**hdrs, "Authorization": f"Bearer {key}"}
 
 
+# Hosts that failed every retry with a network error in this run. A host the
+# network blocks outright (a sandbox allowlist, a firewall, a dead proxy) costs
+# ~30 s of backoff plus a curl attempt on EVERY request, so a batch tool that
+# makes hundreds of them looked hung for many minutes with no output
+# (candidates.py --prepare with PubMed blocked, 2026-12-20). After the first
+# exhausted request, later ones to the same host fail at once.
+_DEAD_HOSTS = set()
+# The regression tests simulate network failures host by host and turn this off.
+HOST_BREAKER = os.environ.get("LITREVIEW_HOST_BREAKER", "on") != "off"
+
+
+class HostUnreachableError(urllib.error.URLError):
+    """A request to a host that already failed every retry in this run."""
+
+
 def http(url, retries=5, timeout=30, data=None, headers=None):
     """GET (or POST if `data` given) with backoff on rate-limits (429/503) and
     timeouts, so a throttled fetch retries instead of failing hard. A server's
@@ -261,6 +276,9 @@ def http(url, retries=5, timeout=30, data=None, headers=None):
     OpenAlex daily budget raises OpenAlexBudgetError at once instead of
     backing off."""
     hdrs = _openalex_headers(url, headers or HDRS)
+    host = urllib.parse.urlsplit(url).hostname
+    if HOST_BREAKER and host in _DEAD_HOSTS:
+        raise HostUnreachableError(f"{host} unreachable earlier in this run; not retrying")
     tried_curl = False
     for attempt in range(retries):
         try:
@@ -307,6 +325,11 @@ def http(url, retries=5, timeout=30, data=None, headers=None):
             if attempt < retries - 1:
                 time.sleep(2 * 2 ** attempt)          # 2, 4, 8, 16s
                 continue
+            if HOST_BREAKER and host not in _DEAD_HOSTS:
+                _DEAD_HOSTS.add(host)
+                print(f"  ⚠ {host}: network failure after {retries} tries; skipping it for the rest "
+                      f"of this run (is it blocked by a firewall or a sandbox allowlist?)",
+                      file=sys.stderr, flush=True)
             raise
 
 

@@ -35,6 +35,14 @@ Python 3.10 / 3.12 / 3.14, `mkdocs build --strict` clean.
   biochemistry; 67 rows, MRI physics) sit at opposite ends of one axis that
   already broke a tool — see below.
 
+## 2026-12-20 — four fixes from the DCN four-corpus run
+
+Found while building four DCN component corpora back to back (BIBLIOGRAPHY/dcn_*):
+sentence_case keeps initials/Ed., restores imaging acronyms from all-caps deposits and
+compares NFC; abstracts.py lets a headless OpenAlex text yield to a whole one and refuses
+the "...Read More" teaser; common.http has a per-run dead-host breaker
+(LITREVIEW_HOST_BREAKER=off in tests). 1,581 checks pass, ruff clean. Evidence in LESSONS.md.
+
 ## 2026-11-07 — validating the new tools against a second real corpus
 
 The session before this one built `priority_check.py` (Phase 7),

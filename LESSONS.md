@@ -57,6 +57,10 @@ renders into every brief; the incidents stay here.
 From a 493-ref history corpus (2026-08-29); all now handled by the tools and covered
 by `tools/tests/test_formatting.py`. Keep them in mind when changing a formatter.
 
+- **Initials, all-caps acronyms and decomposed accents** (four DCN corpora, 2026-12-20). A
+  book's "(J. B. Carroll, Ed.)" lost its capitals; an all-caps CrossRef deposit came back
+  as "Fmri"; a decomposed "Klu\u0308ver" never matched the allowlisted "Klüver". Initials
+  and Ed./Eds. are protected, imaging acronyms are built in, and titles are compared NFC.
 - **Never sentence-case a non-English title.** The pass lowercased German nouns ("der
   kumpan in der umwelt des vogels"), so `sentence_case.py` skips German/French titles
   (`--include-foreign` forces casing). `von`, `de` and `man` are not usable language
@@ -143,6 +147,15 @@ by `tools/tests/test_formatting.py`. Keep them in mind when changing a formatter
   re-check any in-text citation whose year moves (2025 → 2026).
 
 ## Network failures that look alike and are not
+
+- **A blocked host looked like a hang** (2026-12-20). With PubMed outside a sandbox
+  allowlist, every request spent ~30 s in backoff and curl, so `candidates.py --prepare`
+  sat silent for many minutes. `common.http` now marks a host dead after its first
+  exhausted request, warns once, and fails later requests to it at once.
+- **OpenAlex drops a leading "Abstract"** even when it is the paper's first word
+  ("Abstract concepts..." -> "concepts..."), and serves one Annual Reviews teaser
+  ("...Read More") as the abstract of many old Annual Reviews papers. A text that starts
+  mid-sentence now yields to a later source's whole text; the teaser is refused.
 
 A run that will not finish is almost always one of these. All three arrive as
 `http.client.HTTPException` and are correctly classed transient; they differ in
