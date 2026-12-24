@@ -65,6 +65,7 @@ import xlsxwriter
 
 import candidates
 import common
+import notices
 import references
 
 PHASE = "5"   # pipeline phase, read by tools/gen_docs.py for the tool index
@@ -251,12 +252,19 @@ def build(rows, out, sheet_name="References", banner=None, excluded=None, extra=
     # from one the audit actually confirmed.
     has_scheck = any(isinstance(r.get("summary_check"), dict) for r in rows)
 
-    # Column plan: (header, key, width, kind). kind in {text, link, num}.
+    # A corrected paper links its erratum (notices.py). A cell holds one link, so a
+    # paper with two errata makes a second column.
+    errata = [notices.errata(r) for r in rows]
+    errata_cols = [("Erratum" if n == 0 else f"Erratum {n + 1}", n, 34, "erratum")
+                   for n in range(max(map(len, errata), default=0))]
+
+    # Column plan: (header, key, width, kind). kind in {text, link, num, erratum}.
     cols = [
         ("Topic",         "topic",   22, "text"),
         ("Ref #",         "ref",      8, "text"),
         ("APA reference", "apa",     60, "text"),
         ("Link",          "link",    48, "link"),
+        *errata_cols,
         ("Summary",       "summary", 88, "text"),
         ("Tag",           "tag",     18, "text"),
     ]
@@ -294,6 +302,12 @@ def build(rows, out, sheet_name="References", banner=None, excluded=None, extra=
             if kind == "link":
                 link = r.get("link", "")
                 ws.write_url(i, c, link, lf, link) if link else ws.write(i, c, "", cf)
+            elif kind == "erratum":
+                e = errata[i - top - 1]
+                if key < len(e):
+                    ws.write_url(i, c, e[key]["url"], lf, f"{e[key]['label']}: {e[key]['url']}")
+                else:
+                    ws.write(i, c, "", cf)
             elif kind == "num":
                 v = cite_val(r, key)
                 ws.write_number(i, c, v, nf) if v is not None else ws.write(i, c, "", nf)

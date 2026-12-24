@@ -1614,18 +1614,20 @@ def arxiv_entries(xml_bytes):
                     "year": (e.findtext(f"{ATOM}published") or "")[:4],
                     "authors": authors, "first_author": authors[0] if authors else "",
                     "journal_ref": (e.findtext(f"{ARXIV_NS}journal_ref") or "").strip(),
+                    "comment": " ".join((e.findtext(f"{ARXIV_NS}comment") or "").split()),
                     "summary": " ".join((e.findtext(f"{ATOM}summary") or "").split())})
     return out
 
 
-def arxiv_fetch(ids):
+def arxiv_fetch(ids, cached=True):
     """One arXiv API call for many ids (`id_list`) -> {norm_id: entry}. Raises
-    on failure; the caller decides whether that is transient."""
+    on failure; the caller decides whether that is transient. `cached=False` asks
+    arXiv even for a cached record (notices.py: a withdrawal can be new)."""
     import urllib.parse
     ids = list(dict.fromkeys(norm_arxiv(a) for a in ids if a))
     got = {}
     for a in ids:
-        e = cache_get("arxiv", a)
+        e = cache_get("arxiv", a) if cached else None
         if e is not None:
             got[a] = e
     todo = [a for a in ids if a not in got]
@@ -1638,7 +1640,7 @@ def arxiv_fetch(ids):
     return got
 
 
-def arxiv_batch(ids, chunk=50, sleep=3.0):
+def arxiv_batch(ids, chunk=50, sleep=3.0, cached=True):
     """Resolve many arXiv ids in a few `id_list` calls -> (entries, errored).
 
     `entries[norm_id]` is the arxiv_entries() record; an id absent from a batch
@@ -1653,7 +1655,7 @@ def arxiv_batch(ids, chunk=50, sleep=3.0):
         batch = uniq[i:i + chunk]
         before = request_count()
         try:
-            got = arxiv_fetch(batch)
+            got = arxiv_fetch(batch) if cached else arxiv_fetch(batch, cached=False)
         except Exception:
             errored.update(batch)
         else:

@@ -222,7 +222,7 @@ how the brain represents complexity holds 190 papers.
 | What you do | What happens |
 |---|---|
 | Hover over a dot | shows the paper's reference |
-| Click a dot | opens the reference, summary, citation counts and a link |
+| Click a dot | opens the reference, summary, citation counts, a button that opens the paper, and one for its erratum if it has one |
 | Hover over a lane name | shows the family's full claim and history |
 | Press Next and Prev, or the arrow keys | steps through the papers in date order |
 

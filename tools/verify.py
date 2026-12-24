@@ -113,6 +113,11 @@ after a cool-down (--retry-wait). To re-check a few rows later:
 This re-verifies only the rows that were not OK and splices them back into the
 report (--only A-01,B-02 names rows explicitly).
 
+Retractions. An OK verdict says the paper is the one claimed, not that it still
+stands. So with --rows, verify also scans every row it checked for retractions,
+expressions of concern and corrections (notices.py) and stamps them as `notices`.
+They do not change the verdict or the exit status; the audit acts on them.
+
 Record cache. verify and canon (references.py) keep every CrossRef, DataCite and
 arXiv record they fetch in .record_cache/ beside --rows (or --citations) for 14
 days. So canon (and xref, for CrossRef reference lists) reuses what verify
@@ -133,6 +138,7 @@ import urllib.error
 import urllib.parse
 
 import common
+import notices
 from common import arxiv_id_of, http_json, set_user_agent
 
 PHASE = "3"   # pipeline phase, read by tools/gen_docs.py for the tool index
@@ -1049,9 +1055,17 @@ def main():
     fresh = verify_all(cits, sleep=args.sleep, retry_wait=args.retry_wait, workers=args.workers)
     out = merge_reports(prior, fresh) if prior is not None else fresh
     if args.rows and not args.no_stamp:
-        n = stamp_rows(rows, fresh, common.key_field(rows, args.key), args.asof)
+        keyf = common.key_field(rows, args.key)
+        n = stamp_rows(rows, fresh, keyf, args.asof)
+        # an OK verdict says the paper is the one claimed, not that it still stands
+        seen = {r.get("label") for r in fresh}
+        _, unscanned = notices.stamp_and_report([r for r in rows if r.get(keyf) in seen], keyf, args.asof,
+                                                args.workers)
         common.save_rows(args.rows, rows, loaded)
         print(f"  stamped {n} row(s) in {args.rows}", file=sys.stderr)
+        if unscanned:
+            print(f"  retraction lookup failed for {len(unscanned)} row(s); rerun: python3 tools/notices.py "
+                  f"--rows {args.rows} --only {','.join(map(str, unscanned))}", file=sys.stderr)
 
     if args.out:
         common.dump_json(out, args.out)

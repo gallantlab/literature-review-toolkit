@@ -211,7 +211,7 @@ Working files, all beside `rows.json` (keep them; the gates read several):
 
 A build runs for hours, so overlap the waits. Two rules decide what may overlap:
 
-1. **One writer of `rows.json` at a time.** The tools that write it (`verify.py`,
+1. **One writer of `rows.json` at a time.** The tools that write it (`verify.py`, `notices.py`,
    `handcheck.py --adopt-dois` / `--reject` / `--ingest`, `references.py`,
    `sentence_case.py --apply`, `citations.py --attach` / `--attach-only`,
    `summary_audit.py --ingest`, `merge_lanes.py --append`, `families.py --assign`)
@@ -527,6 +527,24 @@ records the re-run. A canonical row verified only against its own `apa` gets the
 audit warning `identity-not-reestablished` (confirm the DOI by hand, then
 acknowledge it).
 
+**Retractions are a separate question from the verdict.** A retracted paper resolves
+and matches its claim, so it verifies OK. After the verdicts, `verify.py --rows` runs
+`notices.py` on the rows it checked and stamps each with `notices`. Read what it
+prints, and act before writing summaries:
+
+- **Retracted, withdrawn, or under an expression of concern:** delete the paper, always.
+  `python3 tools/notices.py --rows rows.json --drop` removes the rows, keeps them in
+  `dropped_notices.json`, and excludes them in the candidate ledger. The audit fails on
+  such a paper in any table and accepts no acknowledgment. Then rewrite every claim that
+  rested on it, and rebuild the files the command names.
+- **Correction, erratum or addendum:** keep the paper. The spreadsheet's `Erratum` column
+  and the timeline's side panel link the notice. Read it before quoting a number.
+- **"Retraction not checked"** means no source covers the row (a DataCite DOI, a book).
+  It is not a clean result, and must not be reported as one.
+
+A notice can appear after a review is finished, so rerun
+`python3 tools/notices.py --rows rows.json` before reusing an old corpus.
+
 #### 3e. Hand-check rows with no DOI or arXiv id (`tools/handcheck.py`)
 
 A book, report, thesis or web essay cannot be machine-verified, so a gated table
@@ -619,6 +637,8 @@ check (Phase 3e).
 | `single-letter venue` | a venue truncated to one character |
 | `empty venue` | no venue at all |
 | `hand-fix-lost` | a recorded hand fix is no longer in the apa; a re-canon undid it |
+| `retracted` | the paper was retracted or withdrawn; delete it (`notices.py --drop`) |
+| `expression-of-concern` | the paper is under an expression of concern; delete it (`notices.py --drop`) |
 | `unverified` | no OK verify stamp for the row's current DOI or arXiv id |
 | `link-doi-mismatch` | the link resolves to a different DOI than the row's |
 | `hand-check-missing` | a DOI-less row with no recorded hand check, or one whose apa changed |
@@ -653,6 +673,7 @@ acknowledgment (its warning no longer fires) is reported, not failed: delete it.
 | `kept-existing-apa` | verified, but canon could not rebuild it; keyed to the apa, so an edit lapses it | confirm the apa by hand |
 | `identity-not-reestablished` | a canonical row verified only against its own apa (Phase 3d) | confirm the DOI is the intended paper |
 | `canon-warning` | canon flagged the row when it rebuilt it | read what canon said and fix or acknowledge it |
+| `notices-unscanned` | rows never scanned for retractions, or scanned under other ids | run notices.py --rows rows.json |
 | `no-abstract` | a summary with no abstract to check it against (Phase 5c) | acknowledge, or add a landing-page abstract |
 | `no-candidate-ledger` | a gated table with no candidates.json at all (Phase 6) | run the passes, or acknowledge that this review never ran them |
 | `no-xref-run` | the ledger records no backward cross-citation run | run xref.py and `candidates.py --add`, or acknowledge why there is none |
@@ -735,7 +756,8 @@ Build it last, once Phases 3–6b are done: it is the release gate (contract rul
 A legacy (ungated) table is written despite its findings. It rebuilds the whole
 file from `rows.json` each time (xlsxwriter is write-only).
 
-Columns: `Topic | Ref # | APA reference | Link | Summary | Tag` then, when any row
+Columns: `Topic | Ref # | APA reference | Link | Summary | Tag` (with `Erratum` after
+`Link` when any paper has a published correction) then, when any row
 carries them, `Family` (Phase 6b), any field passed as `--column FIELD=HEADER`
 (repeatable; e.g. the field a figure's `--shape-by` encodes; a list joins with `; `,
 a dict is written as JSON, and a field the schema already shows is refused), `Cite (OpenAlex) | Cite (S2)` (Phase 5b),
@@ -1463,6 +1485,7 @@ in `tools/README.md` and `docs/tools.md`.
 | `lane_briefs.py` | 2 | Render every search lane's brief from one lane spec, so no brief goes out incomplete. | `--spec` |
 | `merge_lanes.py` | 2c | Merge search-lane files into rows.json, and fail when a paper fell between lanes. | `--allow-v1` `--append` `--force` `--into` `--no-preflight` `--out` `--raw` `--report` |
 | `recall.py` | 2c | Measure a rerun's recall against the old build, and list the papers it missed. | `--key` `--old` `--out` `--rows` `--where` |
+| `notices.py` | 3 | Find retractions, expressions of concern and corrections among a table's papers. | `--asof` `--drop` `--key` `--no-stamp` `--only` `--out` `--rows` `--workers` |
 | `verify.py` | 3 | Verify a list of citations against CrossRef, DataCite, arXiv, PMC and PubMed. | `--asof` `--citations` `--email` `--key` `--no-stamp` `--only` `--out` `--override` `--reason` `--retry-from` `--retry-wait` `--rows` `--sleep` `--workers` |
 | `handcheck.py` | 3e | Hand-check the references that have no DOI or arXiv id (books, reports, essays). | `--adopt-dois` `--asof` `--candidates` `--email` `--ingest` `--input` `--key` `--prepare` `--reason` `--reject` `--rows` |
 | `references.py` | 3f | Canon: rebuild each verified row's reference as APA-7 from its DOI or arXiv id, and audit the table. | `--ack` `--acks` `--adopt-published` `--asof` `--audit` `--candidates` `--email` `--hand-fixes` `--key` `--list-acks` `--only` `--out` `--reason` `--repair` `--retry-wait` `--rows` `--sleep` `--workers` |

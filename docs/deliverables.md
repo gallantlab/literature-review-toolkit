@@ -150,9 +150,9 @@ ledger and acknowledged warnings. It refuses to write a failing gated table.
   ([What switches the gates on](reruns.md#what-switches-the-gates-on)).
 - **A malformed `candidates.json`** is refused on any table, draft or not.
 
-**Columns.** `Topic · Ref # · APA reference · Link · Summary · Tag · Family ·
+**Columns.** `Topic · Ref # · APA reference · Link · Erratum · Summary · Tag · Family ·
 Cite (OpenAlex) · Cite (S2) · Verify note · Summary checked against · PDF (local) ·
-Xref`. The `Family`, `Cite`, `Verify note` and `Summary checked against` columns
+Xref`. The `Erratum`, `Family`, `Cite`, `Verify note` and `Summary checked against` columns
 appear once any row carries them. `Link` is always the bare DOI URL. `Summary
 checked against` names the abstract's source, or says "no abstract".
 `--column FIELD=HEADER` (repeatable) adds a project field as a column after

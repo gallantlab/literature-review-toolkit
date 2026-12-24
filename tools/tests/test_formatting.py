@@ -23,6 +23,7 @@ import families_figure  # noqa: E402
 import forward  # noqa: E402
 import gen_docs  # noqa: E402
 import handoff  # noqa: E402
+import notices  # noqa: E402
 import priority_check  # noqa: E402
 import prose_audit  # noqa: E402
 import references  # noqa: E402
@@ -50,6 +51,14 @@ def check_true(name, cond, detail=""):
     RAN += 1
     if not cond:
         FAILURES.append(f"{name}{(' — ' + detail) if detail else ''}")
+
+
+# The cases below predate the retraction scan and are not about it. Until its own
+# section, every row counts as scanned and clean, and verify.main() never scans live.
+_REAL_NOTICES = (notices.current, notices.scan)
+notices.current = lambda row: _REAL_NOTICES[0](row) or {"items": []}
+notices.scan = lambda rows, asof, workers=1: [
+    dict(zip(("doi", "arxiv"), common.ids_of(r)), at=asof, checked=["crossref"], items=[]) for r in rows]
 
 
 # ---- build_apa / norm_title ----------------------------------------------
@@ -2140,6 +2149,8 @@ except SystemExit:
 finally:
     sys.argv = _argv
 _after = {r["ref"]: r for r in common.load_json(_rp)}
+check("verify stamps `notices` on the rows it verified, and only those",
+      ["notices" in _after[k] for k in ("R1", "R2")], [False, True])
 check("verify --retry-from stamps the re-verified row", _after["R2"].get("verified", {}).get("verdict"), "OK")
 check_true("verify --retry-from does not stamp a row it only copied from the old report",
            "verified" not in _after["R1"])
@@ -6774,6 +6785,159 @@ check_true("a dead host's failure reads as transient (could not complete), not a
            common.is_transient(common.HostUnreachableError("x")))
 common._DEAD_HOSTS.discard("blocked.invalid")
 common.HOST_BREAKER = False
+
+
+# ---- notices: retractions, expressions of concern, corrections ------------
+# A paper under an expression of concern sat in a finished review with verdict OK:
+# nothing read the notices CrossRef returns with every record.
+notices.current, notices.scan = _REAL_NOTICES
+
+
+def _up(kind, doi, source="publisher"):
+    return {"type": kind, "DOI": doi, "source": source, "updated": {"date-time": "2024-09-20T00:00:00Z"}}
+
+
+def _kinds(msg, title=None):
+    return [(i["kind"], i["doi"]) for i in notices.crossref_items(msg, title)]
+
+
+check("a retraction on the paper's record is found",
+      _kinds({"title": ["A mouse"], "updated-by": [_up("retraction", "10.1/N", "retraction-watch")]}),
+      [("retraction", "10.1/n")])
+check("one notice from two sources is one item, and a new version is not a notice",
+      _kinds({"title": ["T"], "updated-by": [_up("expression_of_concern", "10.1/c", "retraction-watch"),
+                                             _up("expression_of_concern", "10.1/c"), _up("new_version", "10.1/v2")]}),
+      [("concern", "10.1/c")])
+check("errata, corrigenda, addenda and clarifications are corrections; the retraction leads",
+      _kinds({"title": ["T"], "updated-by": [_up("erratum", "10.1/e"), _up("corrigendum", "10.1/g"),
+                                             _up("addendum", "10.1/a"), _up("clarification", "10.1/l"),
+                                             _up("partial_retraction", "10.1/r")]}),
+      [("retraction", "10.1/r"), ("correction", "10.1/e"), ("correction", "10.1/g"), ("correction", "10.1/a"),
+       ("correction", "10.1/l")])
+_lift = {"title": ["T"], "updated-by": [_up("expression_of_concern", "10.1/c"),
+                                        _up("retraction", "10.1/x", "retraction-watch")]}
+check("a notice that only lifts an expression of concern clears the paper",
+      _kinds(_lift, lambda d: "Removal of Expression of Concern: T"), [("cleared", "10.1/c")])
+check("a notice that lifts a concern and retracts the paper is a retraction",
+      _kinds(_lift, lambda d: "Removal of Expression of Concern and Retraction of the Article: T")[0][0], "retraction")
+check("a notice whose title cannot be read leaves the retraction standing",
+      _kinds(_lift, lambda d: None)[0][0], "retraction")
+check("citing the retraction notice itself is flagged",
+      _kinds({"title": ["T"], "update-to": [_up("retraction", "10.1/p")]}), [("retraction", "10.1/p")])
+for _t, _want in (("RETRACTED: A study", True), ("[Retracted] A study", True), ("WITHDRAWN: SQUID MRI", True),
+                  ("Retracted Article: A study", True), ("<b>RETRACTED</b> A study", True),
+                  ("Notice of Retraction: A study", True), ("Retraction Note to: A study", True),
+                  ("Withdrawn infants and maternal care", False), ("Retraction of the foreskin", False),
+                  ("Retracted states of the lamellipodium", False), ("REMOVED FROM CONTEXT", False),
+                  ("Withdrawal from cocaine: an fMRI study", False), ("Removal of artifacts: a method", False)):
+    check(f"title marks a retraction: {_t!r}", notices.title_retracted(_t), _want)
+check("arXiv: a withdrawal comment is a retraction",
+      [i["type"] for i in notices.arxiv_items({"title": "T", "comment": "This paper has been withdrawn by the author",
+                                               "summary": ""})], ["withdrawn from arXiv"])
+check("arXiv: a paper about withdrawal is not withdrawn",
+      notices.arxiv_items({"title": "Opioid withdrawal", "comment": "12 pages",
+                           "summary": "We study rats withdrawn from morphine."}), [])
+
+# scan(), with the network replaced
+_net = {"http": common.http_json, "ax": common.arxiv_batch}
+
+
+def _fake(url, data=None, **kw):
+    if "esearch" in url:
+        return {"esearchresult": {"idlist": ["7"] if b"10.1%2Fpm" in data else []}}
+    if "esummary" in url:
+        return {"result": {"7": {"articleids": [{"idtype": "doi", "value": "10.1/PM"}], "references": [
+            {"reftype": "Retraction in", "refsource": "J. 2007. doi: 10.1/rn."}]}}}
+    if "filter=" in url:
+        return {"message": {"items": [{"DOI": "10.1/ok", "title": ["T"]}, {"DOI": "10.1/PM", "title": ["T"]}]}}
+    if "zenodo" in url:
+        raise urllib.error.HTTPError(url, 404, "x", None, None)
+    if "comma" in url:
+        return {"message": {"DOI": "10.1/comma,1", "title": ["RETRACTED: T"]}}
+    raise urllib.error.HTTPError(url, 503, "x", None, None)
+
+
+common.http_json = _fake
+common.arxiv_batch = lambda ids, **kw: ({"2401.1": {"title": "T", "comment": "withdrawn", "summary": ""}}, set())
+_nrows = [{"ref": r, "doi": d, "apa": "A, B. (2020). T. J."} for r, d in
+          (("ok", "10.1/OK"), ("pm", "10.1/pm"), ("zen", "10.5281/zenodo.1"), ("com", "10.1/comma,1"),
+           ("down", "10.1/down"), ("ax", "10.48550/arXiv.2401.1"))] + [{"ref": "book"}]
+_sleep, notices.time.sleep = notices.time.sleep, lambda s: None
+try:
+    _st = dict(zip([r["ref"] for r in _nrows], notices.scan(_nrows, "2026-12-24")))
+finally:
+    common.http_json, common.arxiv_batch, notices.time.sleep = _net["http"], _net["ax"], _sleep
+check("scan: a clean CrossRef row is checked and has no items", (_st["ok"]["checked"], _st["ok"]["items"]), (["crossref"], []))
+check("scan: PubMed's flag counts when CrossRef has no notice",
+      [(i["kind"], i["doi"], i["sources"]) for i in _st["pm"]["items"]], [("retraction", "10.1/rn", ["pubmed"])])
+check("scan: a DOI CrossRef does not hold is unchecked, not clean", _st["zen"]["checked"], [])
+check("scan: a DOI with a comma is looked up on its own", _st["com"]["items"][0]["kind"], "retraction")
+check("scan: a failed lookup gives no stamp", _st["down"], None)
+check("scan: an arXiv-only row is checked at arXiv", (_st["ax"]["checked"], len(_st["ax"]["items"])), (["arxiv"], 1))
+check("scan: a row with no id is unchecked", _st["book"]["checked"], [])
+
+# the audit
+_old = {"ref": "R1", "doi": "10.1/x", "apa": "Smith, J. (2008). A study of mice. Brain, 1(2), 3-4.",
+        "notices": {"doi": "10.1/x", "arxiv": "", "at": "2026-12-24", "checked": ["crossref"], "items": [
+            {"kind": "retraction", "type": "retraction", "doi": "10.1/n", "at": "", "sources": ["crossref"]}]}}
+check("a retraction fails even a table that predates the gates", references.audit_rows([_old], "ref")["failed"], True)
+check("no acknowledgment keeps a retracted paper",
+      references.audit_rows([_old], "ref", {"R1": {"retracted:10.1/n": "cited as a retracted paper"}})["failed"], True)
+_conc = dict(_old, notices=dict(_old["notices"], items=[dict(_old["notices"]["items"][0], kind="concern")]))
+check("an expression of concern fails every table too", references.audit_rows([_conc], "ref")["failed"], True)
+_dd9 = _tmpf.mkdtemp()
+_dp = os.path.join(_dd9, "rows.json")
+_clean9 = {"ref": "R2", "doi": "10.1/y", "apa": "Doe, J. (2010). T. J."}
+common.dump_json([_old, _clean9], _dp)
+common.dump_json({"10.1/x": {"title": "T", "sources": {}, "decision": "include"}}, os.path.join(_dd9, "candidates.json"))
+with open(os.path.join(_dd9, "prose.py"), "w", encoding="utf-8") as _fh:
+    _fh.write("as shown [R1]")
+with open(os.path.join(_dd9, "other.md"), "w", encoding="utf-8") as _fh:
+    _fh.write("R10 and AR1")
+notices.drop(_dp, common.load_json(_dp), os.path.getmtime(_dp), "ref", "2026-12-24")
+check("--drop deletes the retracted row and keeps the clean one", [x["ref"] for x in common.load_json(_dp)], ["R2"])
+check("--drop keeps the whole deleted row on record",
+      common.load_json(os.path.join(_dd9, "dropped_notices.json")), [_old])
+check("--drop excludes the paper in the candidate ledger",
+      common.load_json(os.path.join(_dd9, "candidates.json"))["10.1/x"]["decision"], "exclude")
+check("--drop names the files that still cite it, by whole ref", notices.still_named(_dd9, "R1", ""), ["prose.py"])
+check("a retraction stamp for another DOI is not this paper's",
+      references.audit_rows([dict(_old, doi="10.1/other")], "ref")["failed"], False)
+_corr = dict(_old, notices=dict(_old["notices"], items=[dict(_old["notices"]["items"][0], kind="correction")]))
+check("a correction does not fail an ungated table", references.audit_rows([_corr], "ref")["failed"], False)
+_g = dict(_corr, verified={"verdict": "OK", "doi": "10.1/x", "arxiv": ""}, canonical_at="2026-12-24")
+check_true("a correction needs no acknowledgment: the paper stays and its erratum is linked",
+           not any("correction" in w for w, _ in references.audit_rows([_g], "ref")["warnings"].get("R1", [])))
+check("PubMed's erratum counts; the notice's own record and a comment do not",
+      [(i["kind"], i["doi"], i["at"]) for i in notices.pubmed_items({"references": [
+          {"reftype": "Erratum in", "refsource": "J Clin. 2020 Jul;16(3):518. doi: 10.3988/jcn.1.", "pmid": 5},
+          {"reftype": "Erratum for", "refsource": "J. 2019", "pmid": 6},
+          {"reftype": "Comment in", "refsource": "J. 2019", "pmid": 7}]})], [("correction", "10.3988/jcn.1", "2020")])
+_e1 = {"kind": "correction", "type": "erratum", "doi": "10.1/e", "at": "2019-02-01", "sources": ["publisher"]}
+_e2 = {"kind": "correction", "type": "Erratum", "doi": "", "pmid": "55", "at": "2019", "sources": ["pubmed"]}
+check("one erratum known to CrossRef and PubMed is one item", len(notices.merge_items([_e1], [_e2])), 1)
+check("two errata with different DOIs stay two", len(notices.merge_items([_e1], [dict(_e2, doi="10.1/f")])), 2)
+check("PubMed's old link does not revive a lifted concern",
+      [i["kind"] for i in notices.merge_items([dict(_e1, kind="cleared")], [dict(_e2, kind="concern")])], ["cleared"])
+check("a concern only PubMed knows is found",
+      [i["kind"] for i in notices.merge_items([], [dict(_e2, kind="concern")])], ["concern"])
+_erow = dict(_corr, link="https://doi.org/10.1/x", summary="s", topic="t", family="F",
+             notices=dict(_corr["notices"], items=[_e1, dict(_e2, type="Erratum", doi="10.1/f")]))
+check("errata() links each correction, and not one posted under the paper's own DOI",
+      notices.errata(dict(_erow, notices=dict(_erow["notices"], items=[_e1, _e2, dict(_e1, doi="10.1/x")]))),
+      [{"label": "Erratum (2019)", "url": "https://doi.org/10.1/e"},
+       {"label": "Erratum (2019)", "url": "https://pubmed.ncbi.nlm.nih.gov/55/"}])
+_exl = os.path.join(_tmpf.mkdtemp(), "e.xlsx")
+spreadsheet.build([_erow, dict(_clean9 if "_clean9" in globals() else _old, notices=None)], _exl)
+with _zip.ZipFile(_exl) as _z:
+    _ex = _z.read("xl/sharedStrings.xml").decode() + _z.read("xl/worksheets/_rels/sheet1.xml.rels").decode()
+check_true("the spreadsheet links both errata in their own columns",
+           all(x in _ex for x in (">Erratum<", ">Erratum 2<", 'Target="https://doi.org/10.1/e"', 'Target="https://doi.org/10.1/f"')))
+spreadsheet.build([_clean9], _exl)
+with _zip.ZipFile(_exl) as _z:
+    check_true("a table with no errata has no Erratum column", "Erratum" not in _z.read("xl/sharedStrings.xml").decode())
+check_true("a gated row never scanned is a table warning", "notices-unscanned" in
+           [w for w, _ in references.audit_rows([{k: v for k, v in _g.items() if k != "notices"}], "ref")["unacked"]["*"]])
 
 
 # ---- report ---------------------------------------------------------------

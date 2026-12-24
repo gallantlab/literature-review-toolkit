@@ -103,6 +103,7 @@ import sys
 from collections import Counter
 
 import common
+import notices
 
 PHASE = "6b"   # pipeline phase, read by tools/gen_docs.py for the tool index
 
@@ -621,6 +622,9 @@ def main():
                                 "topic": r.get("topic", ""), "source": r.get("source", ""),
                                 "summary": r.get("summary", ""),
                                 "oa": r.get("cite_openalex"), "s2": r.get("cite_s2")}
+            errata = notices.errata(r)
+            if errata:              # only then, so an uncorrected paper's data is unchanged
+                papers[r["ref"]]["errata"] = errata
             if args.shape_by:       # only then, so the page data is unchanged without it
                 shape = shape_of.get(field_text(r.get(args.shape_by)), "circle")
                 papers[r["ref"]]["shape"] = shape
@@ -1098,7 +1102,7 @@ __SHAPECSS__ .dim{opacity:.1;transition:opacity .15s;}
  #apa{margin:12px 0;} .meta{color:#666;font-size:12.5px;}
  #summary{margin:10px 0;color:#333;font-size:12.5px;line-height:1.5;}
  a.doi{display:inline-block;margin-top:12px;padding:7px 13px;background:#1b6ca8;color:#fff;border-radius:6px;text-decoration:none;font-size:13px;}
- a.doi.off{background:#bbb;pointer-events:none;} .hint{color:#999;}
+ a.doi.err{background:#a34a00;} a.doi.off{background:#bbb;pointer-events:none;} .hint{color:#999;}
  #close{float:right;border:none;background:#eee;border-radius:50%;width:24px;height:24px;font-size:16px;cursor:pointer;color:#444;}
  a.dl{float:right;margin-left:12px;padding:5px 11px;background:#217346;color:#fff;border-radius:6px;text-decoration:none;font-size:12.5px;}
  #nav{margin:10px 0 0;padding-bottom:10px;border-bottom:1px solid #e3e3e3;display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:32px;}
@@ -1137,7 +1141,8 @@ function show(k){const d=DATA[k];if(!d)return;
  document.querySelectorAll('.node.sel').forEach(n=>n.classList.remove('sel'));
  const g=document.querySelector('.node[data-key="'+CSS.escape(k)+'"]');if(g)g.classList.add('sel');
  const url=(d.doi||'').startsWith('http')?d.doi:'';
- const doi=url?'<a class="doi" href="'+esc(url)+'" target="_blank" rel="noopener">Open paper \\u2197</a>':'<a class="doi off">no DOI</a>';
+ const doi=(url?'<a class="doi" href="'+esc(url)+'" target="_blank" rel="noopener">Open paper \\u2197</a>':'<a class="doi off">no DOI</a>')
+  +(d.errata||[]).map(e=>'<a class="doi err" href="'+esc(e.url)+'" target="_blank" rel="noopener">'+esc(e.label)+' \\u2197</a>').join('');
  const c=[];if(Number.isInteger(d.oa))c.push(d.oa+' (OpenAlex)');if(Number.isInteger(d.s2))c.push(d.s2+' (S2)');
  panel.innerHTML='<button id="close" onclick="resetPanel()">\\u00d7</button>'
   +'<div id="fam" style="background:'+esc(FAMCOLOR[d.family]||'#666')+'">'+esc(d.family)+'</div> <span class="meta">'+esc(d.ref)+' \\u00b7 '+esc(d.topic)+(d.kind?' \\u00b7 '+esc(d.kind):'')+'</span>'

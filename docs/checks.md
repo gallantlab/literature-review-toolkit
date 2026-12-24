@@ -111,6 +111,54 @@ covered in [Upgrade an old corpus](reruns.md#upgrade-an-old-corpus).
     clears them. `--retry-from verify_report.json --out verify_report.json`
     rechecks only the non-OK rows and keeps the others.
 
+## Check for retractions (Phase 3d)
+
+A retracted paper still resolves and still matches its citation, so it verifies as
+`OK`. `verify.py --rows` therefore also scans each row it checks for published
+notices. To scan a finished corpus again, run the scan alone:
+
+```bash
+python3 ../tools/notices.py --rows rows.json
+```
+
+**What it reads.** It always asks live, never from the record cache, because a notice
+can appear after a paper was verified.
+
+| Source | What counts |
+|---|---|
+| CrossRef | retractions, expressions of concern and corrections on the paper's record, including Retraction Watch data; a title that says the paper was retracted or withdrawn; a DOI that is itself a retraction notice |
+| PubMed | the retractions, expressions of concern and errata linked to the paper, some of which CrossRef was never sent |
+| arXiv | a comment or abstract that says the paper was withdrawn, for a row with no journal DOI |
+
+A notice that only lifts an expression of concern can be typed as a retraction, so
+the scan reads that notice's title before it counts it.
+
+**What it records.** Each row gets `notices`: the notices found, the date, and the
+sources that could answer. A row that no source covers, such as a DataCite DOI or a
+book, is counted as "retraction not checked", not as clean. A failed lookup leaves
+the row unstamped and `notices.py` exits 1.
+
+| Notice | Effect on the audit |
+|---|---|
+| Retraction or withdrawal | fails on every table, old ones included; delete the paper |
+| Expression of concern | fails on every table, old ones included; delete the paper |
+| Correction, erratum or addendum | none; the paper stays, and the spreadsheet and the timeline link the erratum |
+
+Neither of the first two can be acknowledged. Delete the papers with:
+
+```bash
+python3 ../tools/notices.py --rows rows.json --drop
+```
+
+This removes the rows from `rows.json`, keeps each one in `dropped_notices.json`, and
+marks the paper excluded in `candidates.json`, so a later search cannot bring it back.
+It then lists the project files that still name a deleted paper. Rewrite the text that
+cites it, and rebuild those files.
+
+A corrected paper is kept. Its erratum gets its own column in the spreadsheet, and a
+button beside "Open paper" in the timeline's side panel. Read the erratum before you
+rest a claim on a number from the paper.
+
 ## Hand-check references with no DOI (Phase 3e)
 
 A book, report, thesis or web essay has no DOI or arXiv id, so no script can
@@ -501,6 +549,7 @@ under `*`.
 | `kept-existing-apa` | verified, but canon could not rebuild it; keyed to the apa, so an edit lapses it | confirm the apa by hand |
 | `identity-not-reestablished` | a canonical row verified only against its own apa (Phase 3d) | confirm the DOI is the intended paper |
 | `canon-warning` | canon flagged the row when it rebuilt it | read what canon said and fix or acknowledge it |
+| `notices-unscanned` | rows never scanned for retractions, or scanned under other ids | run notices.py --rows rows.json |
 | `no-abstract` | a summary with no abstract to check it against (Phase 5c) | acknowledge, or add a landing-page abstract |
 | `no-candidate-ledger` | a gated table with no candidates.json at all (Phase 6) | run the passes, or acknowledge that this review never ran them |
 | `no-xref-run` | the ledger records no backward cross-citation run | run xref.py and `candidates.py --add`, or acknowledge why there is none |

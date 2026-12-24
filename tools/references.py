@@ -151,6 +151,7 @@ import urllib.error
 
 import candidates
 import common
+import notices
 from common import ARXIV_DOI, build_apa, clean_venue, doi_of, person, split_name
 
 PHASE = "3f"   # pipeline phase, read by tools/gen_docs.py for the tool index
@@ -578,6 +579,9 @@ DEFECTS = {
     "single-letter venue": "a venue truncated to one character",
     "empty venue": "no venue at all",
     "hand-fix-lost": "a recorded hand fix is no longer in the apa; a re-canon undid it",
+    # on every table, and never acknowledged: notices.py --drop deletes the paper
+    "retracted": "the paper was retracted or withdrawn; delete it (`notices.py --drop`)",
+    "expression-of-concern": "the paper is under an expression of concern; delete it (`notices.py --drop`)",
     # the reference gates, on a gated table only
     "unverified": "no OK verify stamp for the row's current DOI or arXiv id",
     "link-doi-mismatch": "the link resolves to a different DOI than the row's",
@@ -632,6 +636,9 @@ WARNINGS = {
     "canon-warning": (
         "canon flagged the row when it rebuilt it",
         "read what canon said and fix or acknowledge it"),
+    "notices-unscanned": (
+        "rows never scanned for retractions, or scanned under other ids",
+        "run notices.py --rows rows.json"),
     "no-abstract": (
         "a summary with no abstract to check it against (Phase 5c)",
         "acknowledge, or add a landing-page abstract"),
@@ -788,6 +795,7 @@ def audit_rows(rows, keyf, acks=None, ledger=None, hand_fixes=None):
     acks = acks or {}
     hand_fixes = hand_fixes or {}
     defects, warnings, manual = {}, {}, {}
+    unscanned = []       # rows with a DOI/arXiv id and no current retraction scan
 
     def warn(k, wid, text):
         warnings.setdefault(k, []).append((wid, text))
@@ -810,6 +818,14 @@ def audit_rows(rows, keyf, acks=None, ledger=None, hand_fixes=None):
                     last_word = title.split()[-1] if title.split() else ""
                     wid = f"glued-footnote:{last_word}"
                 warn(k, wid, note)
+        st = notices.current(r)
+        for it in (st or {}).get("items") or []:
+            if it["kind"] == "retraction":
+                d.append(f"retracted ({notices.describe(it)}); delete it: notices.py --drop")
+            elif it["kind"] == "concern":
+                d.append(f"expression-of-concern ({notices.describe(it)}); delete it: notices.py --drop")
+        if st is None and (doi_of(r) or common.arxiv_id_of(r)):
+            unscanned.append(k)
         if gated:
             d += row_gate_defects(r, lambda wid, text, k=k: warn(k, wid, text))
         for f in common.lost_hand_fixes(r, hand_fixes.get(k, [])):
@@ -820,6 +836,10 @@ def audit_rows(rows, keyf, acks=None, ledger=None, hand_fixes=None):
     dups = duplicate_scan(rows, keyf)
     for ka, kb, ratio, why in dups:
         warn(ka, f"possible-duplicate:{kb}", f"possible duplicate of {kb} ({ratio:.2f}, {why})")
+    if gated and unscanned:
+        warn("*", "notices-unscanned", f"{len(unscanned)} row(s) never scanned for retractions under their "
+             f"current ids ({', '.join(map(str, unscanned[:5]))}{', ...' if len(unscanned) > 5 else ''}): "
+             "run notices.py --rows rows.json")
     corpus = []
     if gated and ledger is LEDGER_MISSING:
         warn("*", "no-candidate-ledger", "no candidates.json: xref/forward candidates were never "

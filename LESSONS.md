@@ -129,6 +129,17 @@ by `tools/tests/test_formatting.py`. Keep them in mind when changing a formatter
   whole string when the reference will not parse. Ask which APA segment a defect lives
   in before checking.
 
+## Retractions
+
+- **An OK verdict does not mean the paper still stands.** Until 2026-12-24 no tool read
+  the notices CrossRef returns with every record. Mazar, Amir & Ariely (2008), under an
+  expression of concern since September 2024, was cited in the finished
+  ai_human_alignment review with verdict OK. Two retracted papers had reached other
+  projects' candidate lists. One was caught only because its title said WITHDRAWN, the
+  other only because the corpus already held the republished version.
+  `notices.py` now scans every verified row. A retracted paper, or one under an
+  expression of concern, is deleted; the audit accepts no reason for keeping it.
+
 ## Versions, duplicates and the version of record
 
 - **Keep both ids on a row that has them**; canon prefers the journal DOI (Phase 3f).

@@ -34,6 +34,7 @@ and CI fails if any copy is stale.
 | `lane_briefs.py` | 2 | Render every search lane's brief from one lane spec, so no brief goes out incomplete. | `--spec` |
 | `merge_lanes.py` | 2c | Merge search-lane files into rows.json, and fail when a paper fell between lanes. | `--allow-v1` `--append` `--force` `--into` `--no-preflight` `--out` `--raw` `--report` |
 | `recall.py` | 2c | Measure a rerun's recall against the old build, and list the papers it missed. | `--key` `--old` `--out` `--rows` `--where` |
+| `notices.py` | 3 | Find retractions, expressions of concern and corrections among a table's papers. | `--asof` `--drop` `--key` `--no-stamp` `--only` `--out` `--rows` `--workers` |
 | `verify.py` | 3 | Verify a list of citations against CrossRef, DataCite, arXiv, PMC and PubMed. | `--asof` `--citations` `--email` `--key` `--no-stamp` `--only` `--out` `--override` `--reason` `--retry-from` `--retry-wait` `--rows` `--sleep` `--workers` |
 | `handcheck.py` | 3e | Hand-check the references that have no DOI or arXiv id (books, reports, essays). | `--adopt-dois` `--asof` `--candidates` `--email` `--ingest` `--input` `--key` `--prepare` `--reason` `--reject` `--rows` |
 | `references.py` | 3f | Canon: rebuild each verified row's reference as APA-7 from its DOI or arXiv id, and audit the table. | `--ack` `--acks` `--adopt-published` `--asof` `--audit` `--candidates` `--email` `--hand-fixes` `--key` `--list-acks` `--only` `--out` `--reason` `--repair` `--retry-wait` `--rows` `--sleep` `--workers` |
@@ -251,6 +252,46 @@ recovery_input.json beside --rows unless --out names another file. Add the
 recovery lane's file to the table with `merge_lanes.py --append`.
 ```
 
+### Phase 3: `notices.py`
+
+```text
+Find retractions, expressions of concern and corrections among a table's papers.
+
+A retracted paper resolves and matches its claim like any other, so an OK verify
+verdict says nothing about it. verify.py runs this scan on every row it checks.
+Run it alone to refresh a finished corpus, since a notice can appear at any time:
+
+  python3 tools/notices.py --rows rows.json                          # stamp `notices` on each row
+  python3 tools/notices.py --rows ../*/rows.json --no-stamp --out notices.json   # report only
+
+Sources, always asked live and never read from .record_cache/:
+  CrossRef   the notices on each DOI's record (`updated-by`, which includes the
+             Retraction Watch data), whether the DOI is itself a retraction notice
+             (`update-to`), and a title that says the paper was retracted
+  PubMed     the retractions, expressions of concern and errata it links to the
+             paper, by DOI or PMID; it knows many errata CrossRef was never sent
+  arXiv      a comment or abstract that says the paper was withdrawn, for a row
+             with no journal DOI
+
+Each row gets `notices`: the ids it was scanned under, the date, the sources that
+could answer (`checked`), and the notices found (`items`). Empty `checked` means no
+source could say (a DataCite DOI, a book), which is not the same as clean. A lookup
+that fails leaves the row unstamped and the run exits 1; run it again.
+
+A retracted paper, or one under an expression of concern, is deleted, never kept with
+a reason. references.py --audit fails on one in any table, old or new, and that cannot
+be acknowledged. To delete them:
+
+  python3 tools/notices.py --rows rows.json --drop
+
+--drop scans, takes those rows out of rows.json, keeps each whole row in
+dropped_notices.json, and marks the paper excluded in candidates.json so a later search
+cannot bring it back. Then it lists the project files that still name a deleted ref:
+rewrite the text that cites it and rebuild those files. A corrected paper stays: spreadsheet.py
+links its erratum in a column of its own, and families_figure.py gives it a button beside
+"Open paper". Finding a notice does not change the exit status.
+```
+
 ### Phase 3: `verify.py`
 
 ```text
@@ -367,6 +408,11 @@ after a cool-down (--retry-wait). To re-check a few rows later:
   python3 tools/verify.py --rows rows.json --retry-from report.json --out report.json
 This re-verifies only the rows that were not OK and splices them back into the
 report (--only A-01,B-02 names rows explicitly).
+
+Retractions. An OK verdict says the paper is the one claimed, not that it still
+stands. So with --rows, verify also scans every row it checked for retractions,
+expressions of concern and corrections (notices.py) and stamps them as `notices`.
+They do not change the verdict or the exit status; the audit acts on them.
 
 Record cache. verify and canon (references.py) keep every CrossRef, DataCite and
 arXiv record they fetch in .record_cache/ beside --rows (or --citations) for 14
