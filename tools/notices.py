@@ -224,7 +224,7 @@ def pubmed_items(rec):
         year = re.search(r"\b(?:19|20)\d\d\b", src)
         out.append({"kind": kind, "type": how[:-3], "doi": m.group(0).rstrip(".;,").lower() if m else "",
                     "pmid": str(x.get("pmid") or ""), "at": year.group(0) if year else "",
-                    "sources": ["pubmed"]})
+                    "on": str(rec.get("uid") or ""), "sources": ["pubmed"]})
     if "Retracted Publication" in (rec.get("pubtype") or []) and not any(
             it["kind"] == "retraction" for it in out):
         out.append({"kind": "retraction", "type": "Retracted Publication", "doi": "", "at": "",
@@ -336,10 +336,12 @@ def current(row):
 
 
 def link_of(item):
-    """The notice's own page, or "" when no source gave one."""
+    """The notice's own page; else the paper's PubMed page, which displays a notice that
+    PubMed can cite only by journal and page; else ""."""
     if item.get("doi"):
         return "https://doi.org/" + item["doi"]
-    return f"https://pubmed.ncbi.nlm.nih.gov/{item['pmid']}/" if item.get("pmid") else ""
+    pmid = item.get("pmid") or item.get("on")
+    return f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/" if pmid else ""
 
 
 def errata(row):
@@ -426,6 +428,8 @@ def drop(path, rows, loaded, keyf, asof):
     here = os.path.dirname(os.path.abspath(path))
     lpath, dpath = os.path.join(here, "candidates.json"), os.path.join(here, DROPPED)
     ledger = common.load_optional_json(lpath, None)
+    if not isinstance(ledger, dict):
+        ledger = None       # a pre-ledger project's candidates.json is a plain list; leave it alone
     kept, dropped = drop_rows(rows, keyf, ledger, asof)
     if dropped:
         # the record is written first, so a failure after it can lose nothing

@@ -140,6 +140,10 @@ by `tools/tests/test_formatting.py`. Keep them in mind when changing a formatter
   `notices.py` now scans every verified row. A retracted paper, or one under an
   expression of concern, is deleted; the audit accepts no reason for keeping it.
 
+- **CrossRef allows one filter query at a time** (its `x-concurrency-limit` header). Three
+  at once slowed every batch, and answering a failed batch with 100 single lookups made it
+  worse. `notices.py` sends batches one by one and reports a failed one as failed.
+
 ## Versions, duplicates and the version of record
 
 - **Keep both ids on a row that has them**; canon prefers the journal DOI (Phase 3f).

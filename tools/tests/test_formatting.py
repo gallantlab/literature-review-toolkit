@@ -6900,6 +6900,12 @@ check("--drop keeps the whole deleted row on record",
       common.load_json(os.path.join(_dd9, "dropped_notices.json")), [_old])
 check("--drop excludes the paper in the candidate ledger",
       common.load_json(os.path.join(_dd9, "candidates.json"))["10.1/x"]["decision"], "exclude")
+common.dump_json([_old, _clean9], _dp)
+common.dump_json([{"doi": "10.1/x"}], os.path.join(_dd9, "candidates.json"))
+notices.drop(_dp, common.load_json(_dp), os.path.getmtime(_dp), "ref", "2026-12-24")
+check("--drop works on an old project whose candidates.json is a list, and leaves that file alone",
+      ([x["ref"] for x in common.load_json(_dp)], common.load_json(os.path.join(_dd9, "candidates.json"))),
+      (["R2"], [{"doi": "10.1/x"}]))
 check("--drop names the files that still cite it, by whole ref", notices.still_named(_dd9, "R1", ""), ["prose.py"])
 check("a retraction stamp for another DOI is not this paper's",
       references.audit_rows([dict(_old, doi="10.1/other")], "ref")["failed"], False)
@@ -6913,6 +6919,10 @@ check("PubMed's erratum counts; the notice's own record and a comment do not",
           {"reftype": "Erratum in", "refsource": "J Clin. 2020 Jul;16(3):518. doi: 10.3988/jcn.1.", "pmid": 5},
           {"reftype": "Erratum for", "refsource": "J. 2019", "pmid": 6},
           {"reftype": "Comment in", "refsource": "J. 2019", "pmid": 7}]})], [("correction", "10.3988/jcn.1", "2020")])
+check("an erratum PubMed cites only by page links the paper's PubMed page, which shows it",
+      notices.link_of(notices.pubmed_items({"uid": "99", "references": [
+          {"reftype": "Erratum in", "refsource": "J Neurosci 1999 Jan;19(1):2", "pmid": ""}]})[0]),
+      "https://pubmed.ncbi.nlm.nih.gov/99/")
 _e1 = {"kind": "correction", "type": "erratum", "doi": "10.1/e", "at": "2019-02-01", "sources": ["publisher"]}
 _e2 = {"kind": "correction", "type": "Erratum", "doi": "", "pmid": "55", "at": "2019", "sources": ["pubmed"]}
 check("one erratum known to CrossRef and PubMed is one item", len(notices.merge_items([_e1], [_e2])), 1)
